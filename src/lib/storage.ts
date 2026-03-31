@@ -3,6 +3,24 @@ import { PracticeSession } from "@/lib/types";
 const DRAFT_KEY = "echo-english-draft";
 const HISTORY_KEY = "echo-english-history";
 
+/** Merge partial/legacy stored JSON into a valid PracticeSession (missing arrays, etc.). */
+export function normalizePracticeSession(raw: unknown): PracticeSession {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return {
+    id: typeof o.id === "string" ? o.id : crypto.randomUUID(),
+    createdAt: typeof o.createdAt === "string" ? o.createdAt : new Date().toISOString(),
+    chineseText: typeof o.chineseText === "string" ? o.chineseText : "",
+    suggestedPatterns: Array.isArray(o.suggestedPatterns) ? (o.suggestedPatterns as string[]) : [],
+    vocabularyHints: Array.isArray(o.vocabularyHints) ? (o.vocabularyHints as string[]) : [],
+    englishDraft: typeof o.englishDraft === "string" ? o.englishDraft : "",
+    revisionFeedback: Array.isArray(o.revisionFeedback) ? (o.revisionFeedback as PracticeSession["revisionFeedback"]) : [],
+    improvedEnglish: typeof o.improvedEnglish === "string" ? o.improvedEnglish : "",
+    ttsAudioRef: typeof o.ttsAudioRef === "string" ? o.ttsAudioRef : null,
+    userAudioRef: typeof o.userAudioRef === "string" ? o.userAudioRef : null,
+    userVideoRef: typeof o.userVideoRef === "string" ? o.userVideoRef : null,
+  };
+}
+
 export function loadDraft(): PracticeSession | null {
   if (typeof window === "undefined") {
     return null;
@@ -14,7 +32,7 @@ export function loadDraft(): PracticeSession | null {
   }
 
   try {
-    return JSON.parse(raw) as PracticeSession;
+    return normalizePracticeSession(JSON.parse(raw));
   } catch {
     return null;
   }
@@ -39,7 +57,11 @@ export function loadHistory(): PracticeSession[] {
   }
 
   try {
-    return JSON.parse(raw) as PracticeSession[];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.map((item) => normalizePracticeSession(item));
   } catch {
     return [];
   }

@@ -1,7 +1,7 @@
 import { openAiProvider } from "@/lib/ai/providers/openai-provider";
 import { deepseekProvider } from "@/lib/ai/providers/deepseek-provider";
 import { mockProvider } from "@/lib/ai/providers/mock-provider";
-import { AiProvider, AiProviderSummary } from "@/lib/ai/types";
+import { AiProvider, AiProviderSummary, ClientAiCredentials } from "@/lib/ai/types";
 
 const providers: Record<string, AiProvider> = {
   openai: openAiProvider,
@@ -9,36 +9,48 @@ const providers: Record<string, AiProvider> = {
   mock: mockProvider,
 };
 
-const providerSummaries: Record<string, Omit<AiProviderSummary, "configured">> = {
+const providerSummaries: Record<string, Omit<AiProviderSummary, "envConfigured">> = {
   mock: {
     id: "mock",
-    label: "Mock 模型",
-    description: "使用本地模拟结果，适合体验完整流程和界面调试。",
+    label: "演示模式",
+    description: "无需 API Key，使用本地模拟数据体验完整流程与界面。",
     supportsTts: true,
   },
   openai: {
     id: "openai",
     label: "OpenAI",
-    description: "使用真实 OpenAI 接口生成提示、润色结果和朗读音频。",
+    description: "OpenAI 官方 API：表达提示、润色与朗读（需在下方粘贴 Key 或在服务器配置环境变量）。",
     supportsTts: true,
   },
   deepseek: {
     id: "deepseek",
     label: "DeepSeek",
-    description: "使用 DeepSeek 官方聊天模型生成表达提示和英文润色结果。",
+    description: "DeepSeek 官方 API：表达提示与润色（不支持本项目的朗读音频）。",
     supportsTts: false,
   },
 };
 
-export function resolveAiProvider(providerId?: string): AiProvider {
+export function isProviderConfigured(id: string, credentials?: ClientAiCredentials): boolean {
+  if (id === "mock") {
+    return true;
+  }
+  if (id === "openai") {
+    return Boolean(process.env.OPENAI_API_KEY?.trim() || credentials?.openai?.trim());
+  }
+  if (id === "deepseek") {
+    return Boolean(process.env.DEEPSEEK_API_KEY?.trim() || credentials?.deepseek?.trim());
+  }
+  return false;
+}
+
+export function resolveAiProvider(providerId?: string, credentials?: ClientAiCredentials): AiProvider {
   const requestedProvider =
     providerId?.trim().toLowerCase() || process.env.AI_PROVIDER?.trim().toLowerCase();
 
   if (!requestedProvider || requestedProvider === "auto") {
-    if (openAiProvider.isConfigured()) {
+    if (isProviderConfigured("openai", credentials)) {
       return openAiProvider;
     }
-
     return mockProvider;
   }
 
@@ -50,21 +62,23 @@ export function resolveAiProvider(providerId?: string): AiProvider {
     );
   }
 
-  if (!provider.isConfigured()) {
+  if (!isProviderConfigured(requestedProvider, credentials)) {
     throw new Error(`AI provider "${requestedProvider}" is selected but not configured.`);
   }
 
   return provider;
 }
 
-export function getConfiguredAiProvider(providerId?: string): AiProvider {
-  return resolveAiProvider(providerId);
+export function getConfiguredAiProvider(providerId?: string, credentials?: ClientAiCredentials): AiProvider {
+  return resolveAiProvider(providerId, credentials);
 }
 
+const providerOrder = ["mock", "openai", "deepseek"] as const;
+
 export function getAvailableAiProviders(): AiProviderSummary[] {
-  return Object.keys(providers).map((id) => ({
+  return providerOrder.map((id) => ({
     ...providerSummaries[id],
-    configured: providers[id].isConfigured(),
+    envConfigured: isProviderConfigured(id, undefined),
     supportsTts: providers[id].supportsTts(),
   }));
 }

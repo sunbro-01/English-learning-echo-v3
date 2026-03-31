@@ -1,25 +1,25 @@
-import { AiProvider, SpeechGenerationResult, StructuredGenerationParams } from "@/lib/ai/types";
+import { AiProvider, ClientAiCredentials, SpeechGenerationResult, StructuredGenerationParams } from "@/lib/ai/types";
 
 function getBaseUrl() {
   return process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
 }
 
-function getApiKey() {
-  const apiKey = process.env.OPENAI_API_KEY;
+function resolveApiKey(credentials?: ClientAiCredentials) {
+  const apiKey = credentials?.openai?.trim() || process.env.OPENAI_API_KEY?.trim();
 
   if (!apiKey) {
-    throw new Error("Missing OPENAI_API_KEY. Add it to your .env.local file.");
+    throw new Error("缺少 OpenAI API Key：请在网页中粘贴，或在服务器 .env 中配置 OPENAI_API_KEY。");
   }
 
   return apiKey;
 }
 
-async function openAiFetch(path: string, init: RequestInit) {
+async function openAiFetch(path: string, init: RequestInit, credentials?: ClientAiCredentials) {
   const response = await fetch(`${getBaseUrl()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${getApiKey()}`,
+      Authorization: `Bearer ${resolveApiKey(credentials)}`,
       ...(init.headers ?? {}),
     },
   });
@@ -72,7 +72,7 @@ function extractOutputText(payload: Record<string, unknown>) {
 export const openAiProvider: AiProvider = {
   name: "openai",
   isConfigured() {
-    return Boolean(process.env.OPENAI_API_KEY);
+    return Boolean(process.env.OPENAI_API_KEY?.trim());
   },
   supportsTts() {
     return true;
@@ -83,45 +83,50 @@ export const openAiProvider: AiProvider = {
     systemPrompt,
     userPrompt,
     model = process.env.OPENAI_TEXT_MODEL || "gpt-4.1-mini",
+    credentials,
   }: StructuredGenerationParams): Promise<T> {
-    const response = await openAiFetch("/responses", {
-      method: "POST",
-      body: JSON.stringify({
-        model,
-        input: [
-          {
-            role: "system",
-            content: [{ type: "input_text", text: systemPrompt }],
+    const response = await openAiFetch(
+      "/responses",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          model,
+          input: [
+            {
+              role: "system",
+              content: [{ type: "input_text", text: systemPrompt }],
+            },
+            {
+              role: "user",
+              content: [{ type: "input_text", text: userPrompt }],
+            },
+          ],
+          text: {
+            format: {
+              type: "json_schema",
+              name: schemaName,
+              strict: true,
+              schema,
+            },
           },
-          {
-            role: "user",
-            content: [{ type: "input_text", text: userPrompt }],
-          },
-        ],
-        text: {
-          format: {
-            type: "json_schema",
-            name: schemaName,
-            strict: true,
-            schema,
-          },
-        },
-      }),
-    });
+        }),
+      },
+      credentials,
+    );
 
     const payload = (await response.json()) as Record<string, unknown>;
     const text = extractOutputText(payload);
 
     return JSON.parse(text) as T;
   },
-  async createSpeechAudio(input: string): Promise<SpeechGenerationResult> {
+  async createSpeechAudio(input: string, credentials?: ClientAiCredentials): Promise<SpeechGenerationResult> {
     const model = process.env.OPENAI_TTS_MODEL || "gpt-4o-mini-tts";
     const voice = process.env.OPENAI_TTS_VOICE || "alloy";
 
     const response = await fetch(`${getBaseUrl()}/audio/speech`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${getApiKey()}`,
+        Authorization: `Bearer ${resolveApiKey(credentials)}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({

@@ -1,13 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AiConnectionPanel } from "@/components/ai-connection/ai-connection-panel";
+import {
+  loadStoredCredentials,
+  saveStoredCredentials,
+  StoredClientCredentials,
+  toRequestCredentials,
+} from "@/components/ai-connection/client-credentials-storage";
+import { applyProviderUsability } from "@/components/ai-connection/provider-usability";
 import { MainPanels } from "@/components/workbench/main-panels";
 import { SidebarPanels } from "@/components/workbench/sidebar-panels";
 import { AiProviderOption } from "@/components/workbench/types";
 import { formatCreatedAt, mergeTranscript } from "@/components/workbench/utils";
 import { useSpeechRecognition } from "@/hooks/use-speech-recognition";
+import { AiProviderSummary } from "@/lib/ai/types";
 import { loadDraft, loadHistory, saveDraft, upsertHistory } from "@/lib/storage";
+import { stripEphemeralMediaRefs } from "@/lib/session-blob";
 import { PracticeSession, ReviseEnglishResponse, SuggestPromptsResponse } from "@/lib/types";
+import { HistoryRecordModal } from "@/components/workbench/history-record-modal";
 
 const PROVIDER_STORAGE_KEY = "echo-ai-provider";
 
@@ -32,7 +43,9 @@ type AsyncState = "idle" | "loading" | "success" | "error";
 export function LearningWorkbenchPage() {
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [history, setHistory] = useState<PracticeSession[]>([]);
-  const [providerOptions, setProviderOptions] = useState<AiProviderOption[]>([]);
+  const [baseProviders, setBaseProviders] = useState<AiProviderSummary[]>([]);
+  const [storedCredentials, setStoredCredentials] = useState<StoredClientCredentials>({ openai: "", deepseek: "" });
+  const [credentialsHydrated, setCredentialsHydrated] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState("");
   const [providerState, setProviderState] = useState<AsyncState>("idle");
   const [suggestState, setSuggestState] = useState<AsyncState>("idle");
@@ -40,17 +53,57 @@ export function LearningWorkbenchPage() {
   const [ttsState, setTtsState] = useState<AsyncState>("idle");
   const [saveState, setSaveState] = useState<AsyncState>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [historyDetailSession, setHistoryDetailSession] = useState<PracticeSession | null>(null);
+
+  const providerOptions: AiProviderOption[] = useMemo(
+    () => applyProviderUsability(baseProviders, storedCredentials),
+    [baseProviders, storedCredentials],
+  );
+
+  const loadProviders = useCallback(async (preferredProvider: string) => {
+    try {
+      setProviderState("loading");
+      const suffix = `?provider=${encodeURIComponent(preferredProvider)}`;
+      const response = await fetch(`/api/ai/providers${suffix}`);
+      const payload = (await response.json()) as {
+        currentProvider?: string;
+        providers?: AiProviderSummary[];
+        error?: string;
+      };
+
+      if (!response.ok || !payload.currentProvider || !payload.providers) {
+        throw new Error(payload.error || "加载模型配置失败，请稍后再试。");
+      }
+
+      setBaseProviders(payload.providers);
+      setSelectedProvider(payload.currentProvider);
+      setProviderState("success");
+    } catch (error) {
+      setProviderState("error");
+      setErrorMessage(error instanceof Error ? error.message : "加载模型配置失败，请稍后再试。");
+    }
+  }, []);
 
   useEffect(() => {
+    const creds = loadStoredCredentials();
+    setStoredCredentials(creds);
+    setCredentialsHydrated(true);
     const draft = loadDraft();
     const existingHistory = loadHistory();
     const storedProvider =
-      typeof window !== "undefined" ? window.localStorage.getItem(PROVIDER_STORAGE_KEY) || "" : "";
+      typeof window !== "undefined" ? window.localStorage.getItem(PROVIDER_STORAGE_KEY) || "mock" : "mock";
 
     setSession(draft ?? createEmptySession());
     setHistory(existingHistory);
     void loadProviders(storedProvider);
-  }, []);
+  }, [loadProviders]);
+
+  useEffect(() => {
+    if (!credentialsHydrated) {
+      return;
+    }
+    saveStoredCredentials(storedCredentials);
+  }, [storedCredentials, credentialsHydrated]);
 
   useEffect(() => {
     if (session) {
@@ -76,29 +129,7 @@ export function LearningWorkbenchPage() {
     );
   });
 
-  async function loadProviders(preferredProvider = "") {
-    try {
-      setProviderState("loading");
-      const suffix = preferredProvider ? `?provider=${encodeURIComponent(preferredProvider)}` : "";
-      const response = await fetch(`/api/ai/providers${suffix}`);
-      const payload = (await response.json()) as {
-        currentProvider?: string;
-        providers?: AiProviderOption[];
-        error?: string;
-      };
-
-      if (!response.ok || !payload.currentProvider || !payload.providers) {
-        throw new Error(payload.error || "加载模型配置失败，请稍后再试。");
-      }
-
-      setProviderOptions(payload.providers);
-      setSelectedProvider(payload.currentProvider);
-      setProviderState("success");
-    } catch (error) {
-      setProviderState("error");
-      setErrorMessage(error instanceof Error ? error.message : "加载模型配置失败，请稍后再试。");
-    }
-  }
+  const requestCredentials = () => toRequestCredentials(storedCredentials);
 
   const patchSession = (patch: Partial<PracticeSession>) => {
     setSession((current) => (current ? { ...current, ...patch } : current));
@@ -113,9 +144,10 @@ export function LearningWorkbenchPage() {
     setSaveState("idle");
   };
 
-  const loadSession = (nextSession: PracticeSession) => {
-    setSession(nextSession);
+  const openHistoryInEditor = (nextSession: PracticeSession) => {
+    setSession(stripEphemeralMediaRefs(nextSession));
     setErrorMessage(null);
+    setHistoryDetailSession(null);
   };
 
   const handleSuggest = async () => {
@@ -130,7 +162,11 @@ export function LearningWorkbenchPage() {
       const response = await fetch("/api/prompts/suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chineseText: session.chineseText, provider: selectedProvider }),
+        body: JSON.stringify({
+          chineseText: session.chineseText,
+          provider: selectedProvider,
+          credentials: requestCredentials(),
+        }),
       });
       const payload = (await response.json()) as SuggestPromptsResponse & { error?: string };
 
@@ -138,7 +174,10 @@ export function LearningWorkbenchPage() {
         throw new Error(payload.error || "生成表达提示失败，请稍后再试。");
       }
 
-      patchSession({ suggestedPatterns: payload.patterns, vocabularyHints: payload.vocabularyHints });
+      patchSession({
+        suggestedPatterns: Array.isArray(payload.patterns) ? payload.patterns : [],
+        vocabularyHints: Array.isArray(payload.vocabularyHints) ? payload.vocabularyHints : [],
+      });
       setSuggestState("success");
     } catch (error) {
       setSuggestState("error");
@@ -162,6 +201,7 @@ export function LearningWorkbenchPage() {
           chineseText: session.chineseText,
           englishDraft: session.englishDraft,
           provider: selectedProvider,
+          credentials: requestCredentials(),
         }),
       });
       const payload = (await response.json()) as ReviseEnglishResponse & { error?: string };
@@ -190,7 +230,11 @@ export function LearningWorkbenchPage() {
       const response = await fetch("/api/audio/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: session.improvedEnglish, provider: selectedProvider }),
+        body: JSON.stringify({
+          text: session.improvedEnglish,
+          provider: selectedProvider,
+          credentials: requestCredentials(),
+        }),
       });
       const payload = (await response.json()) as { audioBase64?: string; mimeType?: string; error?: string };
 
@@ -256,7 +300,7 @@ export function LearningWorkbenchPage() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <p className="text-sm font-semibold uppercase tracking-[0.28em] text-ocean/70">Echo Diary 回响日记</p>
-              <h1 className="section-title mt-3 text-4xl leading-tight text-slate-900 sm:text-5xl">把今天的中文日记，练成更自然、更敢开口的英文表达。</h1>
+              <h1 className="section-title mt-3 text-4xl leading-tight text-slate-900 sm:text-5xl">更自然、更流畅的英文表达，从每天的中文日记开始</h1>
               <p className="mt-4 max-w-xl text-sm leading-7 text-slate-600 sm:text-base">先用中文记录今天发生的事，再获得 AI 推荐的表达句式和词汇提示，完成英文表达、润色、跟读、录音和录像练习。</p>
             </div>
             <div className="grid gap-3 rounded-[28px] bg-white/70 p-4 sm:grid-cols-3">
@@ -282,6 +326,17 @@ export function LearningWorkbenchPage() {
           {errorMessage ? <div className="mt-6 rounded-[24px] bg-rose-50 px-4 py-3 text-sm text-rose-700">{errorMessage}</div> : null}
         </section>
 
+        <div className="mt-6">
+          <AiConnectionPanel
+            providerOptions={providerOptions}
+            selectedProvider={selectedProvider}
+            providerLoading={providerState === "loading"}
+            storedCredentials={storedCredentials}
+            onStoredCredentialsChange={setStoredCredentials}
+            onSelectProvider={(providerId) => void loadProviders(providerId)}
+          />
+        </div>
+
         <div className="mt-8 grid gap-8 xl:grid-cols-[1.55fr_0.85fr]">
           <MainPanels
             session={session}
@@ -306,16 +361,15 @@ export function LearningWorkbenchPage() {
             onVideoRecorded={(value) => patchSession({ userVideoRef: value })}
           />
 
-          <SidebarPanels
-            providerOptions={providerOptions}
-            selectedProvider={selectedProvider}
-            providerLoading={providerState === "loading"}
-            history={history}
-            onSelectProvider={(providerId) => void loadProviders(providerId)}
-            onLoadSession={loadSession}
-          />
+          <SidebarPanels history={history} onOpenRecordDetail={setHistoryDetailSession} />
         </div>
       </div>
+
+      <HistoryRecordModal
+        session={historyDetailSession}
+        onClose={() => setHistoryDetailSession(null)}
+        onOpenInEditor={openHistoryInEditor}
+      />
     </main>
   );
 }
