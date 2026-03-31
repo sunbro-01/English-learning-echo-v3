@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { formatCreatedAt } from "@/components/workbench/utils";
 import { PracticeSession } from "@/lib/types";
 
@@ -9,7 +10,7 @@ interface SidebarPanelsProps {
   onOpenRecordDetail: (session: PracticeSession) => void;
 }
 
-export function SidebarPanels({ history, onOpenRecordDetail }: SidebarPanelsProps) {
+export const SidebarPanels = memo(function SidebarPanels({ history, onOpenRecordDetail }: SidebarPanelsProps) {
   return (
     <aside className="space-y-6">
       <section className="panel rounded-[30px] p-5">
@@ -90,4 +91,4 @@ export function SidebarPanels({ history, onOpenRecordDetail }: SidebarPanelsProp
       </section>
     </aside>
   );
-}
+});

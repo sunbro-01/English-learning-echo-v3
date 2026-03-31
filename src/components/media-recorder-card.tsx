@@ -2,6 +2,45 @@
 
 import { useEffect, useRef, useState } from "react";
 
+/** Pick a MediaRecorder MIME type that works on this device (iOS Safari often uses MP4, desktop Chrome often WebM). */
+function pickRecorderMimeType(kind: "audio" | "video"): string | undefined {
+  if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) {
+    return undefined;
+  }
+
+  const videoCandidates = [
+    "video/mp4",
+    "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  const audioCandidates = [
+    "audio/mp4",
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4;codecs=aac",
+  ];
+
+  const list = kind === "video" ? videoCandidates : audioCandidates;
+  for (const mime of list) {
+    if (MediaRecorder.isTypeSupported(mime)) {
+      return mime;
+    }
+  }
+  return undefined;
+}
+
+function fileExtensionForMime(mime: string): string {
+  if (mime.includes("mp4")) {
+    return "mp4";
+  }
+  if (mime.includes("webm")) {
+    return "webm";
+  }
+  return "bin";
+}
+
 interface MediaRecorderCardProps {
   kind: "audio" | "video";
   label: string;
@@ -18,6 +57,7 @@ export function MediaRecorderCard({
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
+  const recordedMimeRef = useRef<string>("");
   const [isSupported] = useState(() => {
     if (typeof window === "undefined") {
       return true;
@@ -54,14 +94,28 @@ export function MediaRecorderCard({
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
-        video: kind === "video",
+        video:
+          kind === "video"
+            ? {
+                facingMode: "user",
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              }
+            : false,
       });
 
       streamRef.current = stream;
       chunksRef.current = [];
 
-      const recorder = new MediaRecorder(stream);
+      const preferred = pickRecorderMimeType(kind);
+      let recorder: MediaRecorder;
+      try {
+        recorder = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
       recorderRef.current = recorder;
+      recordedMimeRef.current = recorder.mimeType || preferred || "";
 
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
@@ -70,9 +124,27 @@ export function MediaRecorderCard({
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, {
-          type: kind === "audio" ? "audio/webm" : "video/webm",
-        });
+        const chunks = chunksRef.current;
+        const totalBytes = chunks.reduce((sum, part) => {
+          if (part instanceof Blob) {
+            return sum + part.size;
+          }
+          if (part instanceof ArrayBuffer) {
+            return sum + part.byteLength;
+          }
+          return sum;
+        }, 0);
+        if (totalBytes === 0) {
+          setError("未采集到有效媒体数据，请重试；若仍失败可尝试更新系统或换用 Chrome / Safari。");
+          stopTracks();
+          return;
+        }
+
+        const mime =
+          recordedMimeRef.current ||
+          recorder.mimeType ||
+          (kind === "audio" ? "audio/webm" : "video/webm");
+        const blob = new Blob(chunks, { type: mime || undefined });
         const nextUrl = URL.createObjectURL(blob);
 
         if (previewUrl) {
@@ -84,21 +156,35 @@ export function MediaRecorderCard({
         stopTracks();
       };
 
-      recorder.start();
+      recorder.start(250);
       setIsRecording(true);
     } catch (recordingError) {
-      setError(
-        recordingError instanceof Error
-          ? recordingError.message
-          : "Unable to access microphone or camera.",
-      );
+      const msg =
+        recordingError instanceof Error ? recordingError.message : "Unable to access microphone or camera.";
+      const friendly =
+        /not allowed|permission|denied|NotAllowedError/i.test(msg)
+          ? "无法使用麦克风或摄像头：请在系统或浏览器设置中允许本站访问麦克风/摄像头，并使用 HTTPS 或 localhost 打开页面。"
+          : msg;
+      setError(friendly);
       setIsRecording(false);
       stopTracks();
     }
   };
 
   const stopRecording = () => {
-    recorderRef.current?.stop();
+    const recorder = recorderRef.current;
+    if (!recorder || recorder.state === "inactive") {
+      setIsRecording(false);
+      return;
+    }
+    try {
+      if (recorder.state === "recording") {
+        recorder.requestData();
+      }
+    } catch {
+      /* ignore */
+    }
+    recorder.stop();
     setIsRecording(false);
   };
 
@@ -106,7 +192,7 @@ export function MediaRecorderCard({
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
     }
-
+    recordedMimeRef.current = "";
     setPreviewUrl(null);
     onRecorded(null);
   };
@@ -118,7 +204,8 @@ export function MediaRecorderCard({
 
     const anchor = document.createElement("a");
     anchor.href = previewUrl;
-    anchor.download = `${kind}-practice-${Date.now()}.webm`;
+    const ext = fileExtensionForMime(recordedMimeRef.current || (kind === "audio" ? "audio/webm" : "video/webm"));
+    anchor.download = `${kind}-practice-${Date.now()}.${ext}`;
     anchor.click();
   };
 
@@ -165,7 +252,7 @@ export function MediaRecorderCard({
 
       {!isSupported ? (
         <p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-700">
-          当前浏览器不支持录音或录像，建议使用最新版 Chrome 或 Edge。
+          当前浏览器不支持录音或录像。手机请使用 iOS 15+ Safari / 新版 Chrome，并尽量用 HTTPS 访问。
         </p>
       ) : null}
 
@@ -176,11 +263,17 @@ export function MediaRecorderCard({
       {previewUrl ? (
         <div className="mt-4 overflow-hidden rounded-[24px] border border-slate-200 bg-slate-950/95">
           {kind === "audio" ? (
-            <audio controls className="w-full p-4">
-              <source src={previewUrl} />
+            <audio controls className="w-full p-4" preload="metadata">
+              <source src={previewUrl} type={recordedMimeRef.current || undefined} />
             </audio>
           ) : (
-            <video controls className="aspect-video w-full" src={previewUrl} />
+            <video
+              controls
+              playsInline
+              className="aspect-video w-full"
+              src={previewUrl}
+              preload="metadata"
+            />
           )}
         </div>
       ) : null}

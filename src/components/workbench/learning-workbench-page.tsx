@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AiConnectionPanel } from "@/components/ai-connection/ai-connection-panel";
 import {
   loadStoredCredentials,
@@ -18,9 +19,23 @@ import { AiProviderSummary } from "@/lib/ai/types";
 import { loadDraft, loadHistory, saveDraft, upsertHistory } from "@/lib/storage";
 import { stripEphemeralMediaRefs } from "@/lib/session-blob";
 import { PracticeSession, ReviseEnglishResponse, SuggestPromptsResponse } from "@/lib/types";
-import { HistoryRecordModal } from "@/components/workbench/history-record-modal";
+
+const HistoryRecordModal = dynamic(
+  () => import("./history-record-modal").then((mod) => ({ default: mod.HistoryRecordModal })),
+  { ssr: false },
+);
 
 const PROVIDER_STORAGE_KEY = "echo-ai-provider";
+const DRAFT_SAVE_DEBOUNCE_MS = 400;
+
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
 
 function createEmptySession(): PracticeSession {
   return {
@@ -41,6 +56,7 @@ function createEmptySession(): PracticeSession {
 type AsyncState = "idle" | "loading" | "success" | "error";
 
 export function LearningWorkbenchPage() {
+  const sessionRef = useRef<PracticeSession | null>(null);
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [history, setHistory] = useState<PracticeSession[]>([]);
   const [baseProviders, setBaseProviders] = useState<AiProviderSummary[]>([]);
@@ -105,11 +121,26 @@ export function LearningWorkbenchPage() {
     saveStoredCredentials(storedCredentials);
   }, [storedCredentials, credentialsHydrated]);
 
+  sessionRef.current = session;
+
   useEffect(() => {
-    if (session) {
-      saveDraft(session);
+    if (!session) {
+      return;
     }
+    const timer = window.setTimeout(() => {
+      saveDraft(session);
+    }, DRAFT_SAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
   }, [session]);
+
+  useEffect(() => {
+    return () => {
+      const latest = sessionRef.current;
+      if (latest) {
+        saveDraft(latest);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (selectedProvider && typeof window !== "undefined") {
@@ -242,9 +273,7 @@ export function LearningWorkbenchPage() {
         throw new Error(payload.error || "生成朗读音频失败，请稍后再试。");
       }
 
-      const byteCharacters = window.atob(payload.audioBase64);
-      const byteNumbers = new Array(byteCharacters.length).fill(0).map((_, index) => byteCharacters.charCodeAt(index));
-      const blob = new Blob([new Uint8Array(byteNumbers)], { type: payload.mimeType });
+      const blob = base64ToBlob(payload.audioBase64, payload.mimeType);
       const objectUrl = URL.createObjectURL(blob);
 
       if (session.ttsAudioRef) {
@@ -365,11 +394,13 @@ export function LearningWorkbenchPage() {
         </div>
       </div>
 
-      <HistoryRecordModal
-        session={historyDetailSession}
-        onClose={() => setHistoryDetailSession(null)}
-        onOpenInEditor={openHistoryInEditor}
-      />
+      {historyDetailSession ? (
+        <HistoryRecordModal
+          session={historyDetailSession}
+          onClose={() => setHistoryDetailSession(null)}
+          onOpenInEditor={openHistoryInEditor}
+        />
+      ) : null}
     </main>
   );
 }

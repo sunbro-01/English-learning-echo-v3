@@ -26,6 +26,9 @@ export function AiConnectionPanel({
 
   const needsOpenAiKey = selectedProvider === "openai" && openaiOpt && !openaiOpt.envConfigured;
   const needsDeepseekKey = selectedProvider === "deepseek" && deepseekOpt && !deepseekOpt.envConfigured;
+  /** 服务端已配置时仍允许用户填写自己的 Key（请求里优先于环境变量）。 */
+  const showOpenAiOverride = selectedProvider === "openai" && openaiOpt?.envConfigured;
+  const showDeepseekOverride = selectedProvider === "deepseek" && deepseekOpt?.envConfigured;
 
   const hint =
     current?.id === "mock"
@@ -62,10 +65,10 @@ export function AiConnectionPanel({
       ) : null}
 
       {openaiOpt?.envConfigured && selectedProvider === "openai" ? (
-        <p className="mt-2 text-[11px] text-emerald-700">已使用服务端 OpenAI 配置。</p>
+        <p className="mt-2 text-[11px] text-emerald-700">站点默认已配置 OpenAI（Vercel 环境变量）。下方可填自己的 Key 覆盖。</p>
       ) : null}
       {deepseekOpt?.envConfigured && selectedProvider === "deepseek" ? (
-        <p className="mt-2 text-[11px] text-emerald-700">已使用服务端 DeepSeek 配置。</p>
+        <p className="mt-2 text-[11px] text-emerald-700">站点默认已配置 DeepSeek（Vercel 环境变量）。下方可填自己的 Key 覆盖。</p>
       ) : null}
 
       {needsOpenAiKey ? (
@@ -96,8 +99,36 @@ export function AiConnectionPanel({
         </label>
       ) : null}
 
+      {showOpenAiOverride ? (
+        <label className="mt-2 block">
+          <span className="mb-1 block text-[11px] font-medium text-slate-600">使用自己的 OpenAI Key（可选）</span>
+          <input
+            type="password"
+            autoComplete="off"
+            placeholder="留空则使用站点默认；填写则优先用你的 Key"
+            value={storedCredentials.openai}
+            onChange={(e) => onStoredCredentialsChange({ ...storedCredentials, openai: e.target.value })}
+            className="w-full max-w-lg rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-ocean/35 focus:bg-white"
+          />
+        </label>
+      ) : null}
+
+      {showDeepseekOverride ? (
+        <label className="mt-2 block">
+          <span className="mb-1 block text-[11px] font-medium text-slate-600">使用自己的 DeepSeek Key（可选）</span>
+          <input
+            type="password"
+            autoComplete="off"
+            placeholder="留空则使用站点默认；填写则优先用你的 Key"
+            value={storedCredentials.deepseek}
+            onChange={(e) => onStoredCredentialsChange({ ...storedCredentials, deepseek: e.target.value })}
+            className="w-full max-w-lg rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-ocean/35 focus:bg-white"
+          />
+        </label>
+      ) : null}
+
       <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-        Key 仅存本机浏览器；请求由你的 Next 服务转发至厂商。
+        浏览器里填的 Key 仅存在本机；请求会带上你的 Key（若有），否则用 Vercel 上的站点默认 Key；均由你的 Next 服务转发至厂商。
       </p>
     </section>
   );
