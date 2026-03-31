@@ -132,7 +132,7 @@ export function MediaRecorderCard({
           <p className="mt-2 text-sm leading-6 text-slate-600">{helperText}</p>
         </div>
         <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-          {kind === "audio" ? "Mic" : "Camera"}
+          {kind === "audio" ? "麦克风" : "摄像头"}
         </span>
       </div>
 
@@ -143,7 +143,7 @@ export function MediaRecorderCard({
           disabled={!isSupported}
           className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
-          {isRecording ? "Stop" : "Start"}
+          {isRecording ? "结束录制" : "开始录制"}
         </button>
         <button
           type="button"
@@ -151,7 +151,7 @@ export function MediaRecorderCard({
           disabled={!previewUrl}
           className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Re-record
+          重新录制
         </button>
         <button
           type="button"
@@ -159,13 +159,13 @@ export function MediaRecorderCard({
           disabled={!previewUrl}
           className="rounded-full border border-accent/40 bg-accent/10 px-4 py-2 text-sm font-semibold text-accent transition hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Export
+          导出到本地
         </button>
       </div>
 
       {!isSupported ? (
         <p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-700">
-          Your browser does not support MediaRecorder. Try the latest Chrome or Edge.
+          当前浏览器不支持录音或录像，建议使用最新版 Chrome 或 Edge。
         </p>
       ) : null}
 

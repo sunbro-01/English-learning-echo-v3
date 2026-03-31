@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Echo English Diary",
-  description: "A mobile-first English journaling coach powered by AI.",
+  title: "Echo Diary 回响日记",
+  description: "一个面向日常表达练习的 AI 英语学习网页。",
 };
 
 export default function RootLayout({

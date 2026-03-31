@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateStructuredJson, hasOpenAiApiKey } from "@/lib/openai";
+import { getConfiguredAiProvider } from "@/lib/ai/provider";
 import { ReviseEnglishResponse } from "@/lib/types";
 
 const schema = {
@@ -34,39 +34,15 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       chineseText?: string;
       englishDraft?: string;
+      provider?: string;
     };
 
     if (!body.englishDraft?.trim()) {
       return NextResponse.json({ error: "English draft is required." }, { status: 400 });
     }
 
-    if (!hasOpenAiApiKey()) {
-      const draft = body.englishDraft.trim();
-      const mockPayload: ReviseEnglishResponse = {
-        feedback: [
-          {
-            issue: "Tense and article usage",
-            suggestion: "Check whether each event happened in the past and add articles like 'a' or 'the' where needed.",
-            type: "error",
-          },
-          {
-            issue: "Some phrasing feels translated from Chinese",
-            suggestion: "Shorter clauses usually sound more natural in English, especially when describing feelings or daily events.",
-            type: "awkward",
-          },
-          {
-            issue: "You can make the story sound more personal",
-            suggestion: "Add one emotional detail, such as how the meeting made you feel or what surprised you most.",
-            type: "more_native",
-          },
-        ],
-        improvedVersion: `Today was more meaningful than I expected. ${draft.charAt(0).toUpperCase()}${draft.slice(1)} I tried to describe the key moments more clearly and in a more natural English way, so the whole story now flows better and sounds closer to the way native speakers usually express this kind of experience.`,
-      };
-
-      return NextResponse.json(mockPayload);
-    }
-
-    const payload = await generateStructuredJson<ReviseEnglishResponse>({
+    const aiProvider = getConfiguredAiProvider(body.provider);
+    const payload = await aiProvider.generateStructuredJson<ReviseEnglishResponse>({
       schemaName: "english_diary_revision",
       schema,
       systemPrompt:
