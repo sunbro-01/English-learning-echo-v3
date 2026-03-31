@@ -1,0 +1,32 @@
+import { NextResponse } from "next/server";
+import { createSpeechAudio, hasOpenAiApiKey } from "@/lib/openai";
+
+const MOCK_AUDIO_BASE64 =
+  "SUQzBAAAAAAAF1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//uQxAADBzQAP9AAAAANIAAAAAExBTUUzLjk4LjIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//uQxAAAKSxBTgAANAAAANIAAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQxAADwMQBPAAAANIAAAAA";
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as { text?: string };
+
+    if (!body.text?.trim()) {
+      return NextResponse.json({ error: "Text is required for TTS." }, { status: 400 });
+    }
+
+    if (!hasOpenAiApiKey()) {
+      return NextResponse.json({
+        mimeType: "audio/mpeg",
+        audioBase64: MOCK_AUDIO_BASE64,
+      });
+    }
+
+    const payload = await createSpeechAudio(body.text);
+    return NextResponse.json(payload);
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: error instanceof Error ? error.message : "Failed to generate speech.",
+      },
+      { status: 500 },
+    );
+  }
+}
