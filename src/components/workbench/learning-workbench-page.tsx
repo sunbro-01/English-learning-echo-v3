@@ -329,7 +329,12 @@ export function LearningWorkbenchPage() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <p className="text-sm font-semibold uppercase tracking-[0.28em] text-ocean/70">Echo Diary 回响日记</p>
-              <h1 className="section-title mt-3 text-4xl leading-tight text-slate-900 sm:text-5xl">更自然、更流畅的英文表达，从每天的中文日记开始</h1>
+              <h1 className="section-title mt-3 flex flex-col gap-2 sm:gap-2.5">
+                <span className="block text-4xl leading-[1.12] tracking-tight text-slate-900 sm:text-5xl">生活有回响</span>
+                <span className="block text-2xl font-normal leading-snug tracking-[0.08em] text-ocean sm:text-3xl">
+                  表达更自然
+                </span>
+              </h1>
               <p className="mt-4 max-w-xl text-sm leading-7 text-slate-600 sm:text-base">先用中文记录今天发生的事，再获得 AI 推荐的表达句式和词汇提示，完成英文表达、润色、跟读、录音和录像练习。</p>
             </div>
             <div className="grid gap-3 rounded-[28px] bg-white/70 p-4 sm:grid-cols-3">
